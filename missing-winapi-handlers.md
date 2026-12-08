@@ -9,6 +9,8 @@ because a Wine PE DLL implements them inside the guest.
 Use it to answer one question about the API a guest just stopped on: is it worth
 implementing, and which module would own it.
 
+For the Wine 11.0 [PE](https://en.wikipedia.org/wiki/Portable_Executable) DLLs currently shipped to run inside the guest, see [`guest-dlls/wine/`](https://github.com/wie-project/wie/tree/main/guest-dlls/wine) in the WIE repository. For the full upstream source of Wine's DLL implementations, see the [Wine repository](https://gitlab.winehq.org/wine/wine) and its [`dlls/`](https://gitlab.winehq.org/wine/wine/-/tree/master/dlls) directory.
+
 ## Coverage by DLL
 
 | DLL | State | Section |
@@ -26,9 +28,7 @@ implementing, and which module would own it.
 | OLE32.dll | Wine's PE DLL, no host handlers | [OLE32](#ole32dll) |
 | OLEAUT32.dll | Wine's PE DLL, no host handlers | [OLEAUT32](#oleaut32dll) |
 | comdlg32.dll | Wine's PE DLL, plus the boundary it still needs | [Common dialogs](#common-dialogs) |
-| WININET, URLMON, WS2_32, CRYPT32, MSIMG32, IMM32, UXTHEME, SETUPAPI, DBGHELP, legacy CRT | host handlers, all landed | [the Tier-1 and Tier-3 waves](#dlls-with-no-host-handlers) |
-| menus, accelerators, string tables, multiline EDIT, status bar, drag and drop | landed for the notepad milestone | [Notepad milestone](#recently-landed-the-notepad-milestone-2026-08) |
-| the remaining notepad imports | 23 genuinely unimplemented, 2 map artifacts | [Notepad triage](#notepad-trace-triage-2026-08-04) |
+| WININET, URLMON, WS2_32, CRYPT32, MSIMG32, IMM32, UXTHEME, SETUPAPI, DBGHELP, opengl32, ntdll, legacy CRT | host handlers or Wine guest PE DLLs | [Other DLLs and Wine guest DLLs](#other-dlls-and-wine-guest-dlls) |
 
 ## How to close one gap
 
@@ -59,9 +59,7 @@ Absence is not automatically a bug. Several gaps are deliberate, and
 DirectInput exposes exactly one keyboard and one mouse, and the stencil,
 framebuffer-object and multisample paths are accepted no-ops.
 
-When you land a handler, remove it from the missing list and record it in that
-DLL's landed note, the way the notepad milestone below does. A name deleted
-without a note is how this page loses its history.
+When you implement a handler, remove it from the missing list here. Git history tracks when it landed.
 
 ## How to read the entries
 
@@ -78,30 +76,6 @@ without a note is how this page loses its history.
 ## KERNEL32.dll
 
 ~90% coverage, the closest to complete of the five.
-
-**Landed since this list was written** (verified against `dispatch_kernel32_extra`
-+ `kernel32/file_io/*`): `DuplicateHandle` (real handle duplication), `GetThreadPriority`
-(validates the handle, returns THREAD_PRIORITY_NORMAL), `GetCompressedFileSizeA/W`,
-`GetVolumeInformationA/W`, `GetDiskFreeSpaceW`/`GetDiskFreeSpaceExW`, `SetEndOfFile`,
-`SetFileValidData`, `LockFile`/`UnlockFile`, `GetFileAttributesExA/W`, `BackupRead`/
-`BackupSeek`/`BackupWrite`, `GetLongPathNameA/W`/`GetShortPathNameA/W`,
-`GetTempPathA/W`/`GetTempFileNameA/W`, `GetWindowsDirectoryA/W`/`GetSystemDirectoryA/W`,
-`GetComputerNameA/W`/`GetComputerNameExA/W`, `GetUserNameA/W`, `GetUserProfileDirectoryA/W`,
-`OpenThread`, `CreateJobObjectA/W`/`AssignProcessToJobObject`, `CreateFileMappingW`/
-`OpenFileMappingA/W`/`MapViewOfFile`/`UnmapViewOfFile`, `SetErrorMode`/`SetThreadErrorMode`,
-`DebugBreak`/`IsDebuggerPresent`/`OutputDebugStringA/W`, `QueryFullProcessImageNameA/W`,
-`GetProcessTimes`, `TerminateProcess`/`TerminateThread`, `SuspendThread`/`ResumeThread`,
-`SignalObjectAndWait`, `SetThreadAffinityMask`, `CreateSemaphoreA/W`+`ReleaseSemaphore`
-(see also `kernel32/misc/identity.rs`, `process_thread.rs`, `memory.rs`, `file_io/vol.rs`),
-`FindFirstChangeNotificationW/A`, `FindNextChangeNotification`,
-`FindCloseChangeNotification`, `ReadDirectoryChangesW` (synchronous form; backed by the
-`notify` crate on kqueue — `DirectoryWatchObject` in sync_obj.rs, `CreateFileW(FILE_LIST_DIRECTORY)`
-opens a directory as a watch anchor; overlapped/async → FALSE + ERROR_INVALID_PARAMETER),
-`CreateProcessW/A` (in-process child `RuntimeSession` on a detached host thread —
-`WinApiControlSignal::ChildProcessSpawnRequested`, `KernelObject::Process` in the parent
-table, exit code delivered by the wrapper thread via `ProcessObject::finish`),
-`GetExitCodeProcess` (STILL_ACTIVE until the child finishes), `OpenProcess`
-(pid → handle map; self-pid pseudohandle). `spawn_child` micro verifies a child exits 42.
 
 **Missing / stub:**
 - `DeviceIoControl` — returns FALSE, `ERROR_INVALID_FUNCTION` (comment: "unsupported")
@@ -162,7 +136,7 @@ table, exit code delivered by the wrapper thread via `ProcessObject::finish`),
 window placement, clipboard, SetTimer/WM_TIMER, drag-drop, SetWindowText-family, the
 find/replace + Go To + font dialogs, status-bar paint, the EDIT caret + EM_SETHANDLE,
 EnumWindows/EnumChildWindows, FindWindowA/W, caret family, DrawIcon —
-are landed; see "Recently landed"):**
+are landed):**
 - `CreateAcceleratorTableA/W` (runtime-built tables; resource tables + TranslateAccelerator are landed)
 - `MapDialogRect`
 - `CheckDlgButton`, `CheckRadioButton`, `IsDlgButtonChecked`
@@ -182,11 +156,6 @@ are landed; see "Recently landed"):**
 - `SetCursorPos`, `ShowCursor`, `LoadCursorFromFileA/W`
   (`GetCursorPos`, `SetCursor`, `GetCursor`, `ClipCursor`, `GetClipCursor` landed)
 - `CascadeWindows`, `TileWindows`
-
-**Landed since this list was written** (now in the dense user32 table):
-`RedrawWindow`, `GetDesktopWindow`, `SetForegroundWindow`/`GetForegroundWindow`,
-`GetSysColorBrush`, `DrawMenuBar`, `FillRect` (gdi32 `handle_fill_rect`),
-`GetCursorPos`, `SetCursor`, `GetCursor`, `ClipCursor`, `GetClipCursor`.
 
 ## GDI32.dll
 
@@ -285,7 +254,7 @@ Beyond the implemented set above (`TextOutA/W`, `ExtTextOutW`, `DrawTextA/W`,
 RegDeleteValueA/W, RegOpenKeyA/W, RegOpenKeyExA/W, RegCreateKeyExA/W, RegCloseKey +
 per-bottle hive persistence; enumeration landed — RegEnumKeyExA/W, RegEnumValueA/W in
 `dispatch_advapi32_extra`; key deletion + flush landed — RegDeleteKeyA/W, RegFlushKey
-in `dispatch_advapi32_extra`; see "Recently landed"):**
+in `dispatch_advapi32_extra`):**
 - `RegLoadKeyA` / `RegLoadKeyW`
 - `RegUnLoadKeyA` / `RegUnLoadKeyW`
 - `RegConnectRegistryA` / `RegConnectRegistryW`
@@ -328,7 +297,7 @@ Status bar, the ImageList family and a toolbar.
   plus (Tier 2) `ImageList_Add`, `ImageList_GetImageCount`, `ImageList_GetIconSize`,
   `ImageList_SetIconSize`, `ImageList_Draw` (no-op), `ImageList_GetImageInfo` — a record
   table keeps the string-path and dense handlers in lockstep
-- Status bar: `CreateStatusWindowA/W`, `STATUSCLASSNAMEW` class, `SB_SETPARTS`/`SB_SETTEXTW`/`SB_GETTEXTW`/`SB_GETTEXTLENGTHW` (see "Recently landed")
+- Status bar: `CreateStatusWindowA/W`, `STATUSCLASSNAMEW` class, `SB_SETPARTS`/`SB_SETTEXTW`/`SB_GETTEXTW`/`SB_GETTEXTLENGTHW`
 - Toolbar: `CreateToolbarEx` (Tier 2 — creates a real `ToolbarWindow32` child window record)
 
 **Missing:**
@@ -367,13 +336,6 @@ Timers and waveOut stubs.
 ## UCRT.dll
 
 ~80% coverage.
-
-**Landed since this list was written** (verified against `ucrt/mod.rs` dispatch):
-`iswctype` (wide-char ctype mask test, `ucrt/string.rs` — RNotepad's whole-word Find
-depends on it), `_set_app_type`/`__set_app_type`, `_time64`, `_localtime64`,
-`_set_invalid_parameter_handler`, `__p__environ`/`__p__wenviron` (the environ
-accessors; the `_environ`/`_wenviron` data symbols themselves are still not
-exported), `_initterm`/`_initterm_e`.
 
 **Likely missing (would be called by larger apps):**
 - `_findfirst`, `_findnext`, `_findclose` (may use Win32 FindFirstFile instead)
@@ -531,224 +493,23 @@ What that boundary still wants, in the order a dialog hits it:
 | `gdi32!CreateICA`/`CreateICW`, `LineTo`, `MoveToEx`, `Polygon`, `SelectClipRgn`, `CreateRectRgnIndirect`, `GetNearestColor`, `GdiConvertToDevmodeW` | missing (small handlers) |
 | `advapi32!RegGetValueW` | implemented (`advapi32/mod.rs`): `hkey`+sub-key resolve through the `RegOpenKeyEx` path, then the shared `RegQueryValueEx` body answers; the `RRF_RT_*` type filter is not enforced (the stored type is reported instead) |
 
-## DLLs with no host handlers
+## Other DLLs and Wine guest DLLs
 
-Any call to these returns `bail!("unsupported WinAPI call: {library}!{name}")`:
+WIE runs standard user-mode DLLs from [Wine](https://gitlab.winehq.org/wine/wine) 11.0 directly inside the guest VM rather than reimplementing every high-level Windows library in Rust immediately. Browse [`guest-dlls/wine/`](https://github.com/wie-project/wie/tree/main/guest-dlls/wine) in the WIE repository for the exact Wine DLLs WIE ships today and plans to implement natively in the future, or Wine's upstream [`dlls/`](https://gitlab.winehq.org/wine/wine/-/tree/master/dlls) tree for their source.
 
-| DLL | Purpose |
-|-----|---------|
-| *(none — WININET/URLMON landed in the Tier-3 wave; see below)* | |
+### Currently backed by Wine guest PE DLLs
 
-**Recently landed (Tier-3 wave, release 0.2):**
+- `urlmon.dll`, `crypt32.dll`, `uxtheme.dll`, `dbghelp.dll`, `imagehlp.dll`, `shell32.dll`, `ole32.dll`, `oleaut32.dll`, `comdlg32.dll`, and the Wine CRT/C++ runtime DLLs (`ucrtbase`, `msvcrt`, `vcruntime140`, `msvcp*`).
+- Open boundary gaps on Wine's `urlmon.dll`: `shlwapi` URL helpers `UrlCanonicalizeW`, `PathCreateFromUrlW`, and `UrlGetPartW` are not yet implemented (`CreateUri` works without them).
 
-- `WININET.dll` — host HTTP over `std::net` (no FFI): InternetOpen/CloseHandle,
-  InternetConnect, InternetOpenUrl, HttpOpenRequest/HttpSendRequest (HTTP/1.1 with
-  chunked decoding), InternetReadFile, InternetSetOption (accept-and-ignore),
-  InternetGetConnectedState. HINTERNET tables in `DllId::Wininet` (`WininetState`).
-  `wininet_http` micro fetches example.com and asserts HTTP 200. `https://` is
-  rejected with ERROR_INTERNET_UNRECOGNIZED_SCHEME (documented).
-- `URLMON.dll` — **Wine's PE DLL.** Wine 11.0's `urlmon.dll` is seeded into the
-  bottle's `System32` and runs inside the VM (`DllLoadPolicy::NativeOnly`), so
-  `CreateUri`/`IUri`, `CoInternetParseUrl`, `URLDownloadToFile` and the security
-  manager are its code, not a host export list. WIE's builtin module is gone.
-  Its `ole32`/`oleaut32`/`rpcrt4`/`shlwapi` imports are delay-loaded, and
-  `kernel32!ResolveDelayLoadedAPI` — the host handler that resolves them — is
-  what a Wine PE DLL needs at run time. **Open:** the `shlwapi` URL utilities
-  `UrlCanonicalizeW`, `PathCreateFromUrlW` and `UrlGetPartW` are not
-  implemented, so the `CoInternetParseUrl` actions that funnel into them
-  (`PARSE_CANONICALIZE`, `PARSE_PATH_FROM_URL`, `PARSE_MIME`, …) still stop and
-  name the missing API; `CreateUri` does not use them and works.
-- `ntdll.dll` — the Nt*/Rtl* surface modern toolchains link: NtClose,
-  NtQueryInformationProcess (basic info class), NtQuerySystemInformation (basic),
-  NtDelayExecution, NtQueryPerformanceCounter, NtAllocateVirtualMemory/
-  NtFreeVirtualMemory/NtProtectVirtualMemory/NtQueryVirtualMemory,
-  NtQuerySystemTime, RtlCloseHandle, RtlAllocateHeap/RtlFreeHeap/RtlReAllocateHeap
-  (NULL-heap → process heap), RtlMoveMemory/CopyMemory/ZeroMemory/CompareMemory,
-  RtlInitUnicodeString, RtlEnter/Leave/Initialize/DeleteCriticalSection,
-  RtlGetCurrentPeb/Thread, RtlCaptureContext/RtlUnwindEx (forwarded to kernel32).
-  `tests/api_sets.rs` asserts the api-ms-win-crt-* families classify and the ntdll
-  census stays honest; `api-ms-win-core-*` non-CRT sets remain a documented gap.
-- `MSVCR100/110/120/140.dll` + `MSVCP100/110/120/140.dll` — legacy CRT forwarders
-  added to `is_ucrt_library` (same dispatch as msvcrt), plus the secure-CRT `_s`
-  family those versions call: memcpy_s/memmove_s/memset_s, strcpy_s/strncpy_s/
-  strcat_s/strncat_s, strtok_s, qsort_s (real guest-comparator re-entry),
-  sprintf_s/snprintf_s/_vsnprintf_s/_vsnwprintf_s (incl. the
-  __stdio_common_vsprintf_s cores), fopen_s/freopen_s (NULL + errno — fopen has no
-  VFS bridge). 13 focused unit tests.
-- `opengl32.dll` — REAL GL 1.1 fixed-function software renderer + GL 1.5
-  buffer objects + display lists + fixed-function lighting: WGL handle
-  semantics (wglCreateContext/DeleteContext/MakeCurrent/GetCurrentContext/
-  GetCurrentDC/GetProcAddress/ChoosePixelFormat/SetPixelFormat/
-  DescribePixelFormat/GetPixelFormat/ShareLists), the legacy gl* core
-  (matrix stacks with glOrtho/glFrustum/glTranslate/glRotate/glScale/
-  glPushMatrix/glPopMatrix, immediate mode glBegin/glEnd with
-  POINTS..POLYGON, glVertex*/glColor*/glTexCoord* incl. the fv/ub forms,
-  scanline rasterization with barycentric color/uv/depth interpolation, the
-  top-left fill rule, near-plane clipping, GL_LESS/LEQUAL/GEQUAL/GREATER/
-  EQUAL/NOTEQUAL/NEVER/ALWAYS depth test, SRC_ALPHA/ONE_MINUS_SRC_ALPHA/
-  ONE/ZERO/SRC_COLOR/DST_COLOR + one-minus blend factors,
-  GL_MODULATE/GL_REPLACE texenv, glGenTextures/glBindTexture/
-  glDeleteTextures/glTexImage2D (GL_RGBA/RGB/LUMINANCE/ALPHA ×
-  GL_UNSIGNED_BYTE, bottom-up rows, GL_UNPACK_ALIGNMENT), nearest/linear
-  filters, repeat/clamp wrap, glReadPixels (GL_RGBA/GL_UNSIGNED_BYTE),
-  glClear/glClearColor/glClearDepth, glViewport/glDepthFunc/glDepthMask/
-  glBlendFunc/glPixelStorei/glPolygonMode, glGetError/glGetString("1.1")/
-  glGetIntegerv/glGetFloatv), vertex arrays (glEnable/DisableClientState,
-  glVertexPointer/glColorPointer/glTexCoordPointer/glNormalPointer with
-  GL_FLOAT/GL_DOUBLE/GL_SHORT components, glDrawArrays/glDrawElements with
-  GL_UNSIGNED_BYTE/SHORT/INT indices — guest pointers read via
-  soft-translate, current values fill gaps), GL 1.5 buffer objects
-  (glGenBuffers/glDeleteBuffers/glIsBuffer/glBindBuffer for ARRAY_/
-  ELEMENT_ARRAY_BUFFER, glBufferData/glBufferSubData — pointer args become
-  VBO offsets when a buffer is bound), display lists (glGenLists/glIsList/
-  glDeleteLists/glNewList GL_COMPILE|GL_COMPILE_AND_EXECUTE/glEndList/
-  glCallList/glCallLists — the compiled command set is recorded and replayed
-  through the same pipeline; nested calls bounded at depth 64), and
-  fixed-function Gouraud lighting (glLightfv GL_AMBIENT/DIFFUSE/SPECULAR/
-  POSITION/attenuation, glLightModelfv ambient + two-side accepted-ignored,
-  glMaterialfv ambient/diffuse/specular/emission + glMaterialf shininess,
-  glNormal3f/glNormalPointer, glShadeModel GL_SMOOTH|GL_FLAT — per-vertex
-  N·L + N·H^shininess with the modelview inverse-transpose normal transform;
-  see the documented approximations below). `wglGetProcAddress` returns a
-  callable fake VA for every dispatch export (the preplanted soft table), so
-  GL 1.5+ entry points resolve like real ICD functions. `wglSwapBuffers`
-  publishes the rendered backbuffer through the present path (the same
-  surface GDI/D3D9 use). The pipeline lives in the `opengl32_render/`
-  submodule (arrays.rs / fragment.rs / light.rs / lists.rs / matrix.rs /
-  sample.rs); the rasterizer reuses the D3D9 transform math
-  (`d3d9_render` vertex helpers) with GL's own z convention (NDC z ∈ [-1, 1]
-  mapped to the [0, 1] depth range).
-  Documented deviations: GL_LIGHT_MODEL_TWO_SIDE accepted-and-ignored (back
-  faces use the front material); the specular formula is best-effort (the
-  standard N·H^shininess with the half-angle vector — no per-pixel terms);
-  lighting positions are transformed by the modelview at glLightfv time per
-  spec; list capture records commands that later error (the error flag is
-  still raised); glCallList replays array draws against the array state
-  current at CALL time while glDrawElements index pointers are captured at
-  record time. **GLSL shaders landed (2026-08)**: a hand-written GLSL ES 1.00
-  lexer/parser/interpreter drives `glCreateShader`/`glShaderSource`/
-  `glCompileShader`/`glCreateProgram`/`glAttachShader`/`glLinkProgram`/
-  `glUseProgram` (float/int/bool/vec2-4/mat2-4/sampler2D; attribute/varying/
-  uniform; constructors incl. mixed arity; operators incl. swizzle + ternary;
-  if/else/return/constant-bound for; user functions; built-ins gl_Position/
-  gl_FragColor/gl_FragCoord/texture2D/gl_Vertex/gl_Color/gl_Normal/
-  gl_MultiTexCoord0/gl_ModelViewProjectionMatrix), with varying interpolation
-  per-pixel and uniform plumbing (glGetUniformLocation/glUniform*/glUniformMatrix4fv).
-  Documented subset limits: dynamic loop bounds → link error, custom attribute
-  names → link error, per-pixel FS execution is slow (tree-walker). Still
-  stubbed (accepted no-ops, documented): stencil
-  (glClearStencil), framebuffer objects, multisample, glColorMaterial,
-  `wglShareLists` texture sharing, mipmaps (filter names accepted, base
-  filter used). Unknown exports are still NOT silently succeeded. ~130
-  exports via one OPENGL32_DISPATCH table; `gl_quad` micro renders a red
-  quad, a checkerboard texture, a client-array triangle, a VBO triangle
-  (with glBindBuffer resolved via wglGetProcAddress), a lit quad, and a
-  display list drawn twice, self-verifying every frame with glReadPixels
-  (exit 0 only when all pixel assertions hold).
+### Currently implemented on the host
 
-**Recently landed (Tier-1 universal-DLL wave, release 0.2):**
-
-- `WS2_32.dll` — real Winsock: TCP loopback sockets via host `std::net`
-  (socket/bind/listen/accept/connect/send/recv/select/getaddrinfo/gethostbyname/…).
-  SOCKET table lives in `DllId::Ws2` (`Ws2State`). `ws2_echo` micro round-trips
-  "ping"→"pong" through the JIT and iced backends.
-- `CRYPT32.dll` — **Wine's PE DLL** for the certificate and base64 layer:
-  Wine 11.0's `crypt32.dll` is seeded into the bottle's `System32` and runs
-  inside the VM (`DllLoadPolicy::NativeOnly`), so `CryptBinaryToStringA/W`,
-  `CryptStringToBinaryA/W`, `CertOpenStore`/`CertCloseStore`, the ASN.1 codec
-  and the certificate store machinery are its code. Its `DllMain` bootstraps a
-  Wine Unix library, which WIE answers through
-  `ntdll!NtQueryVirtualMemory(MemoryWineUnixFuncs)` plus `LdrGetDllHandle` /
-  `RtlFindExportedRoutineByName`; the guest then installs its own
-  `unix_call_fallback` stub, so a Unix-backed call (`CryptRetrieveObjectByUrl`,
-  PKCS#12) reports `STATUS_DLL_NOT_FOUND` instead of failing the attach.
-- `ADVAPI32.dll` — the CryptoAPI CSP surface, which is where Windows exports it
-  (Wine's `crypt32.dll` only forwards `CryptAcquireContextU`): real hashing
-  (SHA-1/SHA-256 via sha1/sha2 crates) + real entropy (`/dev/urandom`):
-  `CryptAcquireContextA/W`, `CryptReleaseContext`, `CryptGenRandom`,
-  `CryptCreateHash`/`CryptDestroyHash`, `CryptHashData`, `CryptGetHashParam`.
-  `DllId::Advapi32` (`advapi32::crypt::CryptState`). `crypt_hash` micro links
-  `advapi32` (as mingw does) and verifies both digest vectors.
-- `MSIMG32.dll` — real DIB-to-DIB `AlphaBlend` (per-pixel straight alpha,
-  AC_SRC_ALPHA-gated), `TransparentBlt` (color-keyed copy), `GradientFill`
-  (H/V rect modes). `gdi_alpha` micro proves blending end-to-end.
-- `IMM32.dll` — benign no-ops (IME is a non-goal): ImmGetContext→NULL,
-  ImmGetOpenStatus→0, ImmReleaseContext→TRUE, ImmGetCompositionStringW→0.
-- `UXTHEME.dll` — **Wine's PE DLL.** Wine 11.0's `uxtheme.dll` is seeded into the
-  bottle's `System32` and runs inside the VM (`DllLoadPolicy::NativeOnly`), so
-  `OpenThemeData`, `IsThemeActive`, `SetWindowTheme` and the theme-drawing entry
-  points are its code, not a host export list. WIE's builtin stub module is
-  gone; the OS-boundary imports the DLL needs (`GlobalAddAtomW`/`AddAtomW`/
-  `GetAtomNameW`/`DeleteAtom*`, `lstrcmpW`/`lstrcmpiW`/`CompareStringOrdinal`,
-  `RegisterUserApiHook`/`UnregisterUserApiHook`, `SetSysColors`,
-  `GetDpiForSystem`, `SetThreadDpiAwarenessContext`, `MapWindowPoints`) are
-  served by host handlers, and `SetPropW`/`GetPropW`/`RemovePropW` resolve a
-  `MAKEINTATOM` name the way user32 does.
-- `SETUPAPI.dll` + `CFGmgr32.dll` — empty device enumeration: GetClassDevs→fake
-  HDEVINFO, EnumDeviceInfo→FALSE + ERROR_NO_MORE_ITEMS, DestroyDeviceInfoList→TRUE,
-  CM_Get_Device_ID_List→CR_SUCCESS with empty buffer.
-- `DBGHELP.dll` + `IMAGEHLP.dll` — no host stub any more: Wine 11.0's PE
-  `dbghelp.dll` runs in the VM (`NativeOnly`) on the guest PEB, its
-  `PEB_LDR_DATA` and the `ReadProcessMemory` / psapi / `RtlImage*` surface.
-- `MSVCR71.dll` + `MSVCP71.dll` — legacy CRT forwarded into the existing
-  `dispatch_ucrt` (added to `is_ucrt_library`); data imports (`_iob`, `_fmode`,
-  `_acmdln`, `__initenv`) were already covered.
-
-## Recently landed: the notepad milestone (2026-08)
-
-The classic-Win32 depth-of-coverage work (worklog retired with the 2026-11 docs prune) landed a large batch of handlers that earlier sections of this file list as missing. The stale bullets are
-superseded by this list:
-
-- **Menus from resources**: `LoadMenuA/W` + `RT_MENU` parsing (wie-pe), `lpszMenuName` at
-  RegisterClassEx/CreateWindowEx, menu state (`EnableMenuItem`/`CheckMenuItem`/`CheckMenuRadioItem`)
-  mirrored into the macOS top bar (muda `MacMenuBar`), `Get/SetMenuItemInfo`, `ModifyMenu`,
-  `RemoveMenu`, `DestroyMenu`, `GetSystemMenu`.
-- **Accelerators**: `RT_ACCELERATOR` parsing, `LoadAcceleratorsW`, `TranslateAcceleratorA/W`,
-  `DestroyAcceleratorTable` — wired into the guest message loop ahead of `TranslateMessage`.
-- **String tables**: `LoadStringA/W` from `RT_STRING`; `RegisterWindowMessageA/W` (per-session
-  atom cache, 0xC000+ range).
-- **Multiline EDIT**: ES_MULTILINE + full EM_* family (LIMITTEXT/GETLINECOUNT/LINEFROMCHAR/
-  LINEINDEX/LINELENGTH/GETLINE/REPLACESEL/SCROLLCARET/GETHANDLE/SETHANDLE/GETMODIFY/SETMODIFY/
-  CANUNDO/UNDO/EMPTYUNDOBUFFER/SETTABSTOPS/SELECTIONTYPE/POSFROMCHAR), wrap, wheel + keyboard
-  vertical scrolling, mouse click/drag/double-click selection, caret blink, typing-at-bottom
-  auto-scroll, `WM_SETFONT`/`WM_GETFONT`, EN_CHANGE/EN_HSCROLL/EN_VSCROLL delivery.
-- **EDIT clipboard**: `WM_CUT/COPY/PASTE/CLEAR/UNDO` + single-level undo buffer +
-  `IsClipboardFormatAvailable(CF_TEXT)` (host `String` clipboard state; macOS NSPasteboard not
-  bridged — YAGNI).
-- **Status bar**: `STATUSCLASSNAMEW` built-in class, `CreateStatusWindowA/W`, `SB_SETPARTS`/
-  `SB_SETTEXTW`/`SB_GETTEXTW`/`SB_GETTEXTLENGTHW` + ANSI legacy ids, WM_SIZE bottom-anchor,
-  painted parts (BTNFACE raised edge, per-part clipped text).
-- **Registry values**: `RegQueryValueExA/W`, `RegSetValueExA/W`, `RegDeleteValueA/W`,
-  `RegOpenKeyA/W`, `RegCreateKeyExA/W` — with per-bottle hive persistence
-  (`{root}/registry/hive.dat`, write-through, corrupt → fresh profile).
-- **Drag & drop**: `DragAcceptFiles`, `DragQueryFileA/W`, `DragQueryPoint`, `DragFinish`,
-  `WM_DROPFILES` from the winit file-drop event, `host_path_to_guest` bottle mapping.
-- **Misc**: `ShellAboutW` (via the MessageBox bridge), `ShellExecuteW` ("open" → detached
-  `wie-cli run <path>`), `GetTimeFormatW`/`GetDateFormatW` (full picture-string tokenizer),
-  `LocalLock`/`LocalUnlock`, `SetDlgItemInt`/`GetDlgItemInt`/`SendDlgItemMessageW`, `COLOR_INFOBK`.
-- **CRT/startup (UCRT)**: `_initialize_wide_environment`, `_configure_wide_argv`, `GetStartupInfoW`,
-  `GetUserDefaultUILanguage`, `__p__wenviron`, `_vsnwprintf`/`_vsnprintf`, `__stdio_common_vfprintf`,
-  and the notepad P0 chain (LoadStringW → RegOpenKeyW → CreateFontIndirectW → LoadIconW →
-  LoadCursorW → DragAcceptFiles → CreateStatusWindowW → GetFileTitleW → GetWindowTextLengthW →
-  GetWindowPlacement/SetWindowPlacement).
-- **Not winapi handlers**: multi-window winit host + `run --console` are wie-cli/runtime plumbing;
-  `SHUFPD` (SSE shuffle) is a wie-cpu iced/JIT instruction (commit b5952b3).
-
-## Notepad trace triage (2026-08-04)
-
-`./target/debug/wie trace --max-api 400 real_exes/notepad.exe` now runs the full startup +
-first message-loop iterations to a clean `ExitProcess { code: 0 }` — the entire P0.3-era
-first-failure chain is resolved. `inspect --winapi-map` still flags 25 imports as TODO; 23 are
-genuinely unimplemented (2 are map artifacts: `RegCreateKeyExW` is soft-dispatched in advapi32,
-`DialogBoxParamW` is an in-guest stub). Verified against the current dispatch table (2026-08),
-the remaining notepad imports that would bail if called:
-
-| Import | Status |
-| --- | --- |
-| `advapi32!IsTextUnicode` | encoding detect helper |
-| `user32!WinHelpW`, `user32!wsprintfW` | minor/rare paths |
-| `msvcrt!_wcmdln`, `fgetwc`, `getc`, `vfprintf` | legacy CRT exports not reached by notepad |
-
-Previously-listed gaps that have since landed: the print-path GDI stubs (`AbortDoc`/`EndDoc`/
-`EndPage`/`StartDocW`/`StartPage`), `GetTextMetricsW`, `Rectangle`, `SetMapMode`, `InflateRect`
-and `SetProcessDefaultLayout`.
+- **`WS2_32.dll`:** TCP loopback sockets over host `std::net`.
+- **`WININET.dll`:** HTTP/1.1 client over host `std::net` (`https://` returns `ERROR_INTERNET_UNRECOGNIZED_SCHEME`).
+- **`ntdll.dll`:** core `Nt*` and `Rtl*` memory, process, timing, synchronization, and unwind surface; `api-ms-win-core-*` non-CRT sets remain a gap.
+- **`ADVAPI32.dll` (CryptoAPI):** SHA-1/SHA-256 hashing and `/dev/urandom` entropy.
+- **`MSIMG32.dll`:** `AlphaBlend`, `TransparentBlt`, and `GradientFill`.
+- **`opengl32.dll`:** GL 1.1 fixed-function software renderer, GL 1.5 buffer objects, display lists, Gouraud lighting, and a GLSL ES 1.00 interpreter (~130 exports). Stencil, FBOs, multisample, mipmaps, dynamic loop bounds, and custom attribute names remain stubbed or unsupported.
+- **`IMM32.dll`:** benign no-ops (IME is a non-goal).
+- **`SETUPAPI.dll` and `CFGMGR32.dll`:** empty device enumeration.
+- **`MSVCR71/100/110/120/140.dll` and `MSVCP*`:** forwarded into the UCRT dispatch path plus `_s` secure-CRT helpers.

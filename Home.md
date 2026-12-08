@@ -1,6 +1,6 @@
 # WIE
 
-WIE runs 64-bit Windows PE binaries on Apple Silicon macOS without a Windows installation, a Wine server, or a guest operating system. Guest x86-64 code translates to ARM64 inside a Hypervisor.framework VM, Win32 calls run in Rust on the host, and standard user-mode DLLs run directly in the guest using Wine 11.0 PE64 binaries.
+WIE runs 64-bit Windows [PE](https://en.wikipedia.org/wiki/Portable_Executable) binaries on Apple Silicon macOS without a Windows installation, a Wine server, or a guest operating system. Guest x86-64 code translates to ARM64 inside a Hypervisor.framework VM, Win32 calls run in Rust on the host, and standard user-mode DLLs run directly in the guest using Wine 11.0 PE64 binaries.
 
 Windows Notepad runs in a real macOS window, with working menus, Find/Replace, Go To and printing. 7-Zip compresses and extracts. DOOM Retro runs at ~50 fps. A guest's files are ordinary files on your Mac.
 
@@ -11,7 +11,7 @@ Three translations carry the design, and each one removes a dependency on Window
 | Layer | What it does |
 | --- | --- |
 | Loader | Parses the PE64 image into guest memory and rewrites every import to a fake address, so no real DLL is needed |
-| CPU | Lowers x86-64 to ARM64 inside a Hypervisor.framework VM, with a Cranelift JIT and an iced-x86 interpreter as alternates |
+| CPU | Lowers x86-64 to ARM64 inside a Hypervisor.framework VM, with a Cranelift [JIT](https://en.wikipedia.org/wiki/Just-in-time_compilation) and an iced-x86 interpreter as alternates |
 | WinAPI | Catches a call into a fake address, decodes the API id, runs the Rust handler, then returns to guest code |
 
 Guest addresses are never host addresses. Every guest access soft-translates through region tables, and on the VM the machine's page tables do that work instead.
@@ -54,4 +54,4 @@ flowchart TD
 
 ## Source and builds
 
-Code, build instructions and release binaries live in the [repository](https://github.com/wie-project/wie). The runbook is maintained in-repo as `RUNBOOK.md` at the repository root, because `crates/wie-runtime/tests/runbook_knobs.rs` checks its knob table against the code. Edit that copy first; the wiki page mirrors it.
+Code, build instructions and release binaries live in the [repository](https://github.com/wie-project/wie). The runbook is maintained in-repo as `RUNBOOK.md` at the repository root, because `crates/wie-runtime/tests/runbook_knobs.rs` checks its knob table against the code: edit that copy first, and the wiki page mirrors it.

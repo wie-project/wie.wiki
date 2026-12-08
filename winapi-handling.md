@@ -1,8 +1,8 @@
 # WinAPI handling (`wie-winapi`)
 
-`wie-winapi` is where a Windows program meets macOS. It reimplements the surface a guest actually imports (KERNEL32, USER32, GDI32, D3D9, UCRT and friends) in Rust, plus the state those handlers share: the guest heap, the bottle filesystem, sync objects, SEH and MSVC C++ exceptions, and the presentation state the GUI paints into.
+`wie-winapi` is where a Windows program meets macOS. It reimplements the surface a guest actually imports, KERNEL32, USER32, GDI32, D3D9, UCRT and friends, in Rust, plus the state those handlers share: the guest heap, the bottle filesystem, sync objects, [SEH](https://en.wikipedia.org/wiki/Microsoft-specific_exception_handling_mechanisms#Structured_Exception_Handling) and MSVC C++ exceptions, and the presentation state the GUI paints into.
 
-The design question the crate answers is: how does a call to `HeapAlloc` reach a Rust function without a Windows DLL ever existing? The answer is that the loader rewrites every import to a virtual address in a reserved window, and WIE decodes the intended API from that address. The rest of this page follows that path.
+The question the crate answers is how a call to `HeapAlloc` reaches a Rust function without a Windows DLL ever existing. The loader rewrites every import to a virtual address in a reserved window, and WIE decodes the intended API from that address. The rest of this page follows that path.
 
 ## The fake-VA window
 
@@ -24,7 +24,7 @@ flowchart LR
     I --> J["return_from_win64_api<br/>RAX = value, RIP = popped return"]
 ```
 
-Four kinds share the window (`FakeVa` in `fake_va.rs`): `Export` carries a dense `WinApiId`; `Soft` carries either an alias of a `WinApiId` or, above `0x8000`, an index into the unresolved soft table; `Com` carries an interface byte and a method byte; `Special` names a runtime trampoline such as the WndProc return, the SEH continue, or the `DllMain` return. Because the guest's own `call` instruction reaches the handler, there is no string compare and no resolver on the hot path.
+Four kinds share the window. `Export` carries a dense `WinApiId`. `Soft` carries either an alias of a `WinApiId` or, above `0x8000`, an index into the unresolved soft table. `Com` carries an interface byte and a method byte, which is how [COM](https://en.wikipedia.org/wiki/Component_Object_Model) interfaces reach their handlers. `Special` names a runtime trampoline such as the WndProc return, the SEH continue, or the `DllMain` return. Because the guest's own `call` instruction reaches the handler, there is no string compare and no resolver on the hot path.
 
 ## One API call, end to end
 
@@ -50,34 +50,34 @@ sequenceDiagram
 
 Three conventions hold across every handler:
 
-- `HandlerContext` bundles the CPU engine, the `WinApiEnvironment` (image base, command line VA, heap handle), and `&mut WinApiState`. A handler gets everything from one place, so none of them reach for globals.
+- `HandlerContext` bundles the CPU engine, the `WinApiEnvironment` holding image base, command line VA and heap handle, and `&mut WinApiState`. A handler gets everything from one place, so none of them reach for globals.
 - Handlers never write registers. They return `WinApiHandlerResult { return_address, return_value }` and the runtime writes RAX and jumps. `return_from_win64_api` pops 8 bytes off the guest stack as the return address, which means a handler must not push anything there itself.
-- Guest structs are read through typed zero-copy views (`zerocopy::KnownLayout`) whose layouts are checked against mingw constants at compile time. A wrong offset is a guest crash at best; `WIN32_FIND_DATA` once sent 7-Zip into infinite recursion.
+- Guest structs are read through typed zero-copy views whose layouts are checked against mingw constants at compile time. A wrong offset is a guest crash at best; `WIN32_FIND_DATA` once sent 7-Zip into infinite recursion.
 
 ## The dispatch table
 
 `WinApiId` is a dense `#[repr(u16)]` enum: 484 variants spanning 516 discriminants, with 32 holes left where APIs were removed. The discriminant is the dispatch index.
 
-Nobody maintains the table by hand. `dispatch_table/decl.rs` declares the whole dense surface once through the `winapi_ids!` macro, which emits the enum, the hot-path `dispatch_winapi_id` match, and the 485 `(library, export, id)` name rows from a single row each (the extra row is the `getdlgitem`/`getdlgitema` alias pair). A `const` block asserts all three counts, so drift fails the build rather than the guest. Adding a dense API is one row plus the handler; the fake-VA encoding derives from the id through `encode_export`, so registration is not a separate step.
+Nobody maintains the table by hand. The `winapi_ids!` macro declares the whole dense surface once in `dispatch_table/decl.rs`, and emits the enum, the hot-path `dispatch_winapi_id` match, and the 485 `(library, export, id)` name rows from a single row each; the extra row is the `getdlgitem`/`getdlgitema` alias pair. A `const` block asserts all three counts, so drift fails the build rather than the guest. Adding a dense API is one row plus the handler, because the fake-VA encoding derives from the id through `encode_export`.
 
-The soft, string-dispatched path is deliberately not single-source, because different DLLs need different things from it. Eight DLLs have the property that every export maps onto one `fn(&mut HandlerContext<'_>) -> Result<WinApiHandlerResult>`, and for those the rows are both the dispatch table and the export census: `soft_exports!` in `soft_dispatch.rs` expands 136 rows across `shlwapi`, `winmm`, `ws2_32`, `setupapi`, `winhttp`, `imm32`, `msimg32` and `dinput`, so a name cannot be dispatched without being censused or the reverse.
+The soft, string-dispatched path is deliberately not single-source, because different DLLs need different things from it. Eight DLLs have the property that every export maps onto one `fn(&mut HandlerContext<'_>) -> Result<WinApiHandlerResult>`, and for those the rows are both the dispatch table and the export census: `soft_exports!` expands 136 rows across `shlwapi`, `winmm`, `ws2_32`, `setupapi`, `winhttp`, `imm32`, `msimg32` and `dinput`, so a name cannot be dispatched without being censused or the reverse.
 
-The other DLLs keep the two lists by hand, each with its reason at the list. `kernel32` also accepts process APIs (`CreateProcessA/W`, `OpenProcess`, the change-notification family) that are not censused; `user32` delegates to the `enum_caret`, `clipboard` and `raw_input` sub-dispatchers before its own arms. Adding a soft API therefore means the handler plus its row: missing the row is a hard guest stop at `bail!("unsupported WinAPI call: …")` for a table-driven DLL, and for a hand-kept one it silently degrades `wie inspect` output.
+The other DLLs keep the two lists by hand, each with its reason at the list. `kernel32` also accepts process APIs that are not censused, among them `CreateProcessA/W`, `OpenProcess` and the change-notification family; `user32` delegates to the `enum_caret`, `clipboard` and `raw_input` sub-dispatchers before its own arms. Adding a soft API therefore means the handler plus its row. Missing the row is a hard guest stop at `bail!("unsupported WinAPI call: …")` for a table-driven DLL, and for a hand-kept one it silently degrades `wie inspect` output.
 
-`GetProcAddress`-resolvable APIs live in `dynamic_apis.rs`. `PREPLANTED_SOFT_APIS` are stable-index soft slots whose order is ABI and therefore append-only. The `Interlocked*` family has no handler at all; it resolves entirely through soft slots.
+`GetProcAddress`-resolvable APIs live in their own module. `PREPLANTED_SOFT_APIS` are stable-index soft slots whose order is [ABI](https://en.wikipedia.org/wiki/Application_binary_interface) and therefore append-only. The `Interlocked*` family has no handler at all; it resolves entirely through soft slots.
 
 ## Strings: the A/W split
 
-| Path | Read (guest to host) | Write (host to guest) |
+| Path | Read, guest to host | Write, host to guest |
 | --- | --- | --- |
-| **A (ANSI)** | UTF-8 first (mingw guests emit UTF-8 literals), then a strict WHATWG CP1252 decode | CP1252 encode, `?` for unmappable (Windows ACP behaviour) |
+| **A (ANSI)** | UTF-8 first, because mingw guests emit UTF-8 literals, then a strict WHATWG CP1252 decode | CP1252 encode, `?` for unmappable, matching the Windows ACP |
 | **W (wide)** | UTF-16LE, lossy | UTF-16LE |
 
-The A path is asymmetric on purpose: reads favour the UTF-8 that mingw toolchains actually emit, writes stay faithful to codepage 1252 the way Windows does. Anything that must round-trip belongs on the W path, and the GUI demo's dialog echo exists to exercise that contract.
+The A path is asymmetric on purpose: reads favour the UTF-8 that mingw toolchains actually emit, writes stay faithful to codepage 1252 the way Windows does. Anything that must round-trip belongs on the W path, and the GUI demo's dialog echo exists to exercise that contract. Reads stop at 4 KiB page boundaries, so an unmapped tail page cannot fail a valid prefix that happens to end mid-page.
 
 ## Guest heap
 
-The guest heap uses 24 size classes from 16 to 65536 bytes with segregated free lists plus bump allocation from the guest arena, and keeps a `live` map so leaks are attributable. `alloc_coherent` and `free_coherent` hand the guest a host-allocated block it can fill with ordinary guest writes, which is what D3D9's `LockRect` needs. Optional accelerators (`WIE_GUEST_HEAP`, `WIE_GUEST_IO`, `WIE_GUEST_MBWC`) rewire hot APIs to real guest code.
+The guest heap uses 24 size classes from 16 to 65536 bytes with segregated free lists plus bump allocation from the guest arena, and keeps a `live` map so leaks are attributable. `alloc_coherent` and `free_coherent` hand the guest a host-allocated block it can fill with ordinary guest writes, which is what D3D9's `LockRect` needs. Three optional accelerators, `WIE_GUEST_HEAP`, `WIE_GUEST_IO` and `WIE_GUEST_MBWC`, rewire hot APIs to real guest code.
 
 ## Files: the bottle
 
@@ -87,19 +87,32 @@ A file-touching program without a bottle does not start: the CLI rejects it duri
 
 ## SEH and MSVC C++ EH
 
-Win64 SEH dispatch is host-side except for the guest's actual handler bodies. The host walks a copy of the guest's `.pdata` function tables, runs unwind-map actions through guest trampolines, and, the surprising part, CALLs MSVC catch funclets, because a funclet returns its continuation IP in RAX and jumping into it would leave `ret` popping garbage. `msvc_eh.rs` parses `__CxxThrowException` payloads and reconstructs catch frames. Per-TID pending state keeps concurrent throws from overwriting each other.
-
-The full walk from the compiler's `throw` down to the catch block is in [C++ exceptions](cpp-exceptions).
+Win64 SEH dispatch is host-side except for the guest's actual handler bodies. The host walks a copy of the guest's `.pdata` function tables, runs unwind-map actions through guest trampolines, and CALLs MSVC catch funclets, because a funclet returns its continuation IP in RAX and jumping into it would leave `ret` popping garbage. The payload of `__CxxThrowException` is parsed host-side and catch frames are reconstructed. Per-TID pending state keeps concurrent throws from overwriting each other. The full walk from the compiler's `throw` down to the catch block is in [C++ exceptions](cpp-exceptions).
 
 ## State
 
-`WinApiState` is the process-global bucket. Sub-state lives in a lazy `DllStateMap`: a fixed array of `Option<Box<dyn Any + Send>>` indexed by `DllId`, one slot per emulated DLL that carries state (Console, Window, D3D9, Pthread, Gdi, Present, Clipboard, Registry, DragDrop, Ws2, Advapi32, Winmm, Wininet, Winhttp, DInput8). Access is an array index and a `TypeId` compare, reached through `get_or_init::<T>`. The array length derives from `DllId::COUNT`, so adding a variant is a compile error until every slot matches.
+`WinApiState` is the process-global bucket. Sub-state lives in a lazy `DllStateMap`: a fixed array of `Option<Box<dyn Any + Send>>` indexed by `DllId`, one slot per emulated DLL that carries state. That covers Console, Window, D3D9, Pthread, Gdi, Present, Clipboard, Registry, DragDrop, Ws2, Advapi32, Winmm, Wininet, Winhttp and DInput8. Access is an array index and a `TypeId` compare, reached through `get_or_init::<T>`. The array length derives from `DllId::COUNT`, so adding a variant is a compile error until every slot matches.
+
+## Where the code lives
+
+Paths are relative to `crates/wie-winapi/src/`.
+
+| Concern | Path |
+| --- | --- |
+| Fake-VA encode and decode | `fake_va.rs` |
+| Dense id enum, dispatch match, export names | `dispatch_table/decl.rs` |
+| Soft-dispatched exports and the export census | `soft_dispatch.rs` |
+| `GetProcAddress`-resolvable and preplanted slots | `dynamic_apis.rs` |
+| `HandlerContext`, `WinApiState`, `DllStateMap` | `state/mod.rs` |
+| `WinApiHandlerResult` | `kernel32/mod.rs` |
+| Guest A/W string reads and writes | `guest_string.rs` |
+| Guest heap size classes, `alloc_coherent` | `guest_heap.rs` |
+| Bottle root and drive mapping | `bottle.rs` |
+| SEH dispatch and MSVC C++ EH | `seh.rs`, `msvc_eh.rs` |
 
 ## Gotchas
 
-- The fake-VA window is the IAT. There is no separate resolver on the hot path.
 - `WIE_GUEST_HEAP`, `WIE_GUEST_IO` and `WIE_GUEST_MBWC` rewiring is IAT-only, and the in-guest stub code has to exist in the guest image.
-- Page-safe string reads stop at 4 KiB page boundaries, so an unmapped tail page cannot fail a valid prefix that happens to end mid-page.
 - The D3D9 COM vtable encoding preserves unknown interface bytes, so an unimplemented extension gets a trace name instead of a panic.
 
 ## Related pages

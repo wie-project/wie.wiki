@@ -1,24 +1,19 @@
 # PE loading (`wie-pe`)
 
-**Where this fits.** Loading is the first stage of the execution pipeline. A
-Windows binary arrives as bytes on disk; the backend cannot run a byte. Between
-them sits a loader that has to do what `ntdll` does on Windows: put the image
-where its headers expect it, give every import a callable address, and mark each
-region with the protection the guest will later query and fault on.
+**Where this fits.** First stage of the execution pipeline. A binary arrives as
+bytes and no backend can run a byte, so a loader does what `ntdll` does: map the
+image where its headers expect it, give every import a callable address, and set
+each region's protection for the guest to query and fault on.
 
 ```
 PE loading -> VM backend / CPU and memory -> Runtime -> WinAPI handling
 ```
 
-`wie-pe` performs that loader's job. It turns a PE64 file into a guest memory
-image: headers and sections mapped into a `MEM_IMAGE` arena, every import table
-slot rewritten to a fake API VA, and software page protections derived from the
-COFF section characteristics. It never executes anything. Everything it produces
-is an address in the guest's address space, ready for whichever backend
-[Runtime](runtime) opens.
-
-The crate stays ignorant of the emulator around it. It parses bytes and returns
-addresses. Whoever owns the arena does the writing.
+`wie-pe` turns a 64-bit [PE](https://en.wikipedia.org/wiki/Portable_Executable)
+file into a guest image: headers and sections in a `MEM_IMAGE` arena, every
+[IAT](https://en.wikipedia.org/wiki/Portable_Executable#Import_table) slot
+rewritten to a fake API VA, protections from the COFF section characteristics. It
+never executes anything: it parses bytes and returns addresses.
 
 ## The load pipeline
 
@@ -36,40 +31,25 @@ flowchart TD
     J --> K["resources read later through the section map<br/>dialogs / menus / strings / accelerators / version"]
 ```
 
-Read the diagram as two phases. Phase one, up to `I`, returns the image with its
-imports already pointing at the emulator. Phase two, `J` and onward, is what
-makes the guest's own memory queries answer like Windows: protections are applied
-only after the IAT patch has been written, because writing to a slot the plan
-calls read-only would be a self-inflicted access violation.
+Up to `I`, the image returns with its imports pointing at the emulator; from `J` on, the
+guest's memory queries answer like Windows. Protections land only after the IAT patch is
+written, since writing to a slot the plan calls read-only is a self-inflicted access
+violation.
 
-Three properties hold throughout:
-
-- **One parse, shared bytes.** The image is parsed once and the byte buffer is
-  shared through `Arc<Vec<u8>>` for the session's lifetime. The WinAPI state
-  reads its own main-module bytes from the same buffer, and so does `.pdata` and
-  the resource walker. A 140 KB exe costs one read and one parse.
-- **Direct-to-guest write.** `load_pe_direct_from_parsed` writes headers and
-  sections straight into the already-mapped arena through a `mem_write`
-  callback. No intermediate flat image is built.
-- **RVA to file offset uses the mapped span.** `rva_to_file_offset`
-  (`lib.rs:787`) resolves an RVA inside `virtual_size.max(raw_size)`, which is
-  the Windows loader's rule and the reason a BSS section (`raw_size = 0`,
-  committed `virtual_size`) resolves to zero-filled guest pages rather than to
-  the next section's data.
+The bytes are parsed once and shared as `Arc<Vec<u8>>` for the session, so the
+WinAPI state, `.pdata` and the resource walker read one buffer: a 140 KB exe costs
+one read and one parse. `load_pe_direct_from_parsed` writes into the mapped arena
+through a `mem_write` callback, and `rva_to_file_offset` resolves inside
+`virtual_size.max(raw_size)`, the Windows rule that gives a BSS section
+zero-filled pages rather than the next section's data.
 
 ## The fake import table
 
-Guest code cannot call a Rust function. What it can do is call through its IAT,
-so every import slot gets rewritten to a virtual address the emulator owns, and
-that address encodes which API it stands for. All of them live in a 4 MiB window:
-
-```
-0x0000_7000_0000_0000 .. 0x0000_7000_0040_0000
-```
-
-`resolve_import_fake_va` (`hooks.rs:183`) decides the encoding, and
-`wie_winapi::fake_va` defines it. Each slot is 16 bytes, and the low bits of the
-offset carry the identity:
+Guest code cannot call a Rust function, but it can call through its IAT, so every
+slot is rewritten to a VA the emulator owns, all of them inside one 4 MiB window
+running from `0x0000_7000_0000_0000` to `0x0000_7000_0040_0000`.
+`resolve_import_fake_va` decides the encoding and `wie_winapi::fake_va` defines it: each
+slot is 16 bytes, and the offset's low bits carry the identity.
 
 ```text
 offset bits:
@@ -85,20 +65,15 @@ offset bits:
 | `2` Special | runtime trampolines (callback return, SEH continue, `DllMain` return) | special id |
 | `3` Soft | alias of a `WinApiId`, or an unresolved import | below `0x8000`: alias; at or above: soft-table index |
 
-That layout is what makes dispatch cheap. The runtime needs no table lookup to
-learn what a stop means: it reads the address. A recognised export becomes
-`encode_export(id)`, an unknown one becomes a soft-table entry, and the runtime
-keeps a **stop bitmap** over the whole window, one bit per 16-byte slot, so a
-backend can ask "is this address an API?" with one bit test.
-
-> The stop bitmap is load-bearing. A fake VA whose bit is not set is executed as
-> x86-64 bytes, which is almost always an illegal instruction and occasionally a
-> silent wrong answer.
+Dispatch reads the address instead of looking anything up, and a **stop bitmap** over the
+window holds one bit per slot, so "is this an API?" costs one bit test. A slot without its
+bit set runs as x86-64 bytes: almost always an illegal instruction, occasionally a silent
+wrong answer.
 
 ## Section protections
 
-`PeMapPlan` carries one `final_protect` per section, derived from the COFF
-characteristics by `protect_from_section_characteristics` (`lib.rs:380`):
+`PeMapPlan` carries one `final_protect` per section, from
+`protect_from_section_characteristics`:
 
 | COFF flags | Resulting protection |
 | --- | --- |
@@ -110,64 +85,50 @@ characteristics by `protect_from_section_characteristics` (`lib.rs:380`):
 | gap pages between sections | `PAGE_NOACCESS` |
 | headers | `PAGE_READONLY` |
 
-Execute-only is never emitted. A section that asks for it becomes
-`PAGE_EXECUTE_READ`, because emulated code has to read its own constants and a
-guest that cannot read what it fetches would fault on the first literal pool
-load.
-
-The plan holds the *preferred* base, so `apply_pe_section_protects`
-(`wie-winapi/src/dll_loader.rs`) takes the base as an argument: the main image
-loads at its preferred base, a guest DLL may not. Whole image to `NOACCESS`
-first, then headers, then each section. That order is why `VirtualQuery` sees
-image space even in the gaps between sections, which is what a Windows loader
-leaves behind.
+Execute-only is never emitted: it becomes `PAGE_EXECUTE_READ`, because emulated
+code reads its own literals and would fault on the first pool load. The plan
+holds the preferred base, so `apply_pe_section_protects` takes the base as an
+argument: the main image loads at its preferred base, a guest DLL may not. Whole
+image to `NOACCESS`, then headers, then sections, so `VirtualQuery` sees image
+space even in the gaps.
 
 ## Resource parsing
 
-Most of a Windows GUI is data, not code. After loading, the runtime asks
-`wie-pe` for the guest's resources, using the section map the loader returned:
+After loading, the runtime reads resources through the section map:
 
-| Resource | Parser | What it handles |
-| --- | --- | --- |
-| `RT_DIALOG` | `resources/dialog.rs` | `DLGTEMPLATE` and `DLGTEMPLATEEX`, DLU to pixel conversion, ordinal class decoding (`0x80` Button, `0x81` Edit, `0x82` Static, `0x83` ListBox, `0x85` ComboBox, plus the `0xFFxx` encodings the PE spec allows) |
-| `RT_MENU` | `resources/menu.rs` | `MENUHEADER`, `MENUITEM`, `MENUEX` |
-| `RT_STRING` | `resources/string.rs` | the 16-entry string table blocks |
-| `RT_ACCELERATOR` | `resources/accel.rs` | accelerator tables |
-| `RT_VERSION` | `resources/version.rs` | `VS_VERSIONINFO` and `StringFileInfo` |
+| Resource | What it handles |
+| --- | --- |
+| `RT_DIALOG` | `DLGTEMPLATE` and `DLGTEMPLATEEX`, DLU to pixel conversion, ordinal class decoding (`0x80` Button, `0x81` Edit, `0x82` Static, `0x83` ListBox, `0x85` ComboBox, plus the `0xFFxx` encodings the PE spec allows) |
+| `RT_MENU`, `RT_STRING`, `RT_ACCELERATOR` | `MENUHEADER`, `MENUITEM`, `MENUEX`, the 16-entry string table blocks, accelerator tables |
+| `RT_VERSION` | `VS_VERSIONINFO` and `StringFileInfo` |
 
-Template format is detected by its first two words: `dlgVer == 1` and
-`signature == 0xFFFF` mean the extended form, and `parse_dialog_template_ex`
-takes it from there. This one check is the whole dialog story. Until it existed,
-every Notepad dialog parsed as an empty template and rendered blank, because
-modern resource compilers emit `DLGTEMPLATEEX` and the standard walker read the
-version word as a style field (`e4f020a`).
+Format comes from the first two words: `dlgVer == 1` and `signature == 0xFFFF` mean the
+extended form. Before that check every Notepad dialog rendered blank: modern compilers emit
+`DLGTEMPLATEEX`, and the old walker read the version word as a style field (`e4f020a`).
 
 ## Invariants
 
-- **`wie-pe` has no bottle knowledge.** `process_identity_from_host_path`
-  defaults the guest `C:\` to the drive root. Mapping a host path into a guest
-  path is `wie-winapi`'s job, so the loader cannot disagree with the VFS about
-  what a path means.
+- **No bottle knowledge.** `process_identity_from_host_path` defaults the guest
+  `C:\` to the drive root; guest path mapping is `wie-winapi`'s job, not the loader's.
 - **Import slots are patched inside `load_pe_direct_from_parsed`**, before any
-  protection is applied. A caller that skips the returned plan leaves the image
-  writable and the guest able to rewrite its own IAT without triggering
-  anything.
-- **Every address in this crate is a guest VA.** Nothing here dereferences a
-  pointer into the image; the writer callback is the only way out.
-- **Untrusted bytes are treated as untrusted.** The crate denies
-  `unwrap_used`, `expect_used`, `panic`, `indexing_slicing` and `as_conversions`
-  on its own code, so a malformed file returns an error instead of taking the
-  host down with it.
+  protection is applied. Skip the plan and the guest can rewrite its own IAT unseen.
+- **Every address here is a guest VA**; the writer callback is the only way out.
+- **Untrusted bytes stay untrusted.** The crate denies `unwrap_used`, `expect_used`,
+  `panic`, `indexing_slicing` and `as_conversions`, so a bad file errors, not the host.
+
+## Where the code lives
+
+| Path | What it holds |
+| --- | --- |
+| `crates/wie-pe/src/lib.rs` | Parse, image and section writes, `protect_from_section_characteristics:380`, `rva_to_file_offset:787`, `PeIdentity` |
+| `crates/wie-pe/src/resources/` | `dialog.rs`, `menu.rs`, `string.rs`, `accel.rs`, `version.rs` |
+| `crates/wie-runtime/src/hooks.rs` | `resolve_import_fake_va:183`, which assigns the fake VA |
+| `crates/wie-winapi/src/fake_va.rs` | The encoding both crates agree on |
+| `crates/wie-winapi/src/dll_loader.rs` | `apply_pe_section_protects` |
 
 ## Next up
 
-- [VM backend](vm) — the default backend. How translated code reaches the
-  address this page just built.
-- [CPU and memory](cpu-and-memory) — `GuestMemory`, the arenas, the page map,
-  and the JIT and interpreter backends.
-- [Runtime](runtime) — the session that calls the loader, plants the stop
-  bitmap, and pumps the guest's API stops.
-- [WinAPI handling](winapi-handling) — what happens once the guest branches to
-  one of those fake VAs.
-- [Architecture](Architecture) — the crate map and the three translation
-  layers.
+- [VM backend](vm) — how translated code reaches this address space.
+- [CPU and memory](cpu-and-memory) — `GuestMemory`, the page map, the other backends.
+- [Runtime](runtime) and [WinAPI handling](winapi-handling) — the API pump and handlers.
+- [Architecture](Architecture) — the crate map and the translation layers.
