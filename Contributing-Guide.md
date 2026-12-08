@@ -10,7 +10,7 @@ Six crates, one direction of dependency, plus the fixtures and scripts around th
 | --- | --- | --- |
 | `wie-pe` | [PE](https://en.wikipedia.org/wiki/Portable_Executable)64 parsing and resource parsing: sections, imports, dialogs, menus, strings, icons | `src/lib.rs`, then `pe-loading` |
 | `wie-cpu` | the `CpuEngine` trait and its three backends, plus guest memory: mmap arenas, TLB, software page permissions. The ARM64 translator lives in `src/a64/`, the Hypervisor machine in `src/vm/` | `src/lib.rs`, then `src/vm/cpu_engine.rs` |
-| `wie-winapi` | the Windows API surface: KERNEL32, USER32, GDI32, D3D9, UCRT, plus guest heap, bottle VFS, sync, SEH and MSVC exception dispatch | `src/dispatch_table/decl.rs` |
+| `wie-winapi` | the host Windows API surface (KERNEL32, NTDLL, USER32, GDI32, ADVAPI32, D3D9, OpenGL32, WinSock, WinINet, WinMM, DirectInput8 and hybrid fallbacks), plus guest heap, bottle VFS, sync, SEH and MSVC exception dispatch | `src/dispatch_table/decl.rs` |
 | `safe-metal` | safe wrapper over `objc2-metal`: device, buffers, textures, pipelines, render targets. macOS only, and the only crate that names a Metal binding | `src/lib.rs` |
 | `wie-runtime` | `RuntimeSession`: PE load, fake-API hooks, guest stubs, the run loop, threading | `src/session/mod.rs` |
 | `wie-cli` | the `wie` binary: `inspect`, `run`, `trace`, `bottle`, `dlls`; the winit host, native dialogs, the layer presenter | `src/cli.rs` |
@@ -21,7 +21,7 @@ Around the crates:
 | --- | --- |
 | `micro-exes/` | the Windows test programs and their `Makefile`. `micro-exes/out/*.exe` are build products, partly committed for reproducibility. Needs `mingw-w64`. |
 | `real_exes/` | gitignored third-party applications fetched by `scripts/fetch.sh`: Notepad, 7-Zip, DOOM Retro, 2048. |
-| `guest-dlls/` | gitignored Wine PE runtime DLLs, filled by `scripts/fetch.sh wine`. Cargo-spawned processes load from here so tests stay offline. |
+| `guest-dlls/` | 96 committed Wine 11.0 PE system DLLs in `guest-dlls/wine/`, reproducible via `scripts/fetch.sh wine`. Cargo-spawned processes load from here so tests stay offline. |
 | `scripts/` | `check.sh` is the gate, `run-micro-suite.sh` runs the fixtures, `fetch.sh` fetches real apps and DLLs, `cc-sign.sh` is the linker that signs, plus `vm.sh`, `notepad-scenario.sh`, `real-guest-perf.sh`. |
 | `tools/` | the `hv-probe` harness: a bare-metal guest, a probe, and the entitlement plist `cc-sign.sh` signs with. |
 | `RUNBOOK.md` | the debugging playbook and every environment knob, checked by a test, so the repository copy is the source of truth. |

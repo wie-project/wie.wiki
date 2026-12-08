@@ -7,7 +7,7 @@ The vocabulary this project uses in code, in issues and in the rest of the wiki.
 | Term | Meaning | Where |
 | --- | --- | --- |
 | **Bottle** | The directory that stands in for a Windows install. Guest `C:\` is `{root}/drive_c/` inside it. The default root is `~/Library/Application Support/WIE/bottle/`, created on demand. | [WinAPI handling](winapi-handling) |
-| **Guest DLLs** | Wine's PE builds of the Microsoft [CRT](https://en.wikipedia.org/wiki/C_standard_library) libraries, meaning `msvcrt`, `ucrtbase`, `vcruntime140`, `msvcp140` and friends. Fetched on first use into `~/Library/Caches/WIE/guest-dlls/<release>`. They run as guest code, not as host code. | [Getting started](Getting-Started) |
+| **Guest DLLs** | The 96 unmodified Wine 11.0 PE system DLLs WIE provides (C/C++/OpenMP/ATL runtimes, COM/OLE, shell, common controls/dialogs, 2D imaging/text, crypto/trust, XML/scripting, system utilities, input/multimedia). Fetched on first use into `~/Library/Caches/WIE/guest-dlls/<release>`. They run as guest code, not as host code. | [Getting started](Getting-Started) |
 | **Host stop** | The moment the guest reaches an address the emulator watches, so control returns to the runtime. Every Windows API call is a host stop. `--max-api` caps how many a run may make. | [Runtime](runtime) |
 | **Micro-exe** | One small Windows program in `micro-exes/`, built to exercise one area such as heap, threads, GDI or a dialog, and asserted by the test suite. About ninety of them. | [Testing](TESTING) |
 | **Named bottle** | A bottle created with `wie bottle create <name>`, living under `~/Library/Application Support/WIE/bottles/<name>/`. Keeps separate programs and files apart without repeating `--root`. | [Runbook](RUNBOOK) |
@@ -40,7 +40,7 @@ The vocabulary this project uses in code, in issues and in the rest of the wiki.
 | **SEH** | [Structured Exception Handling](https://en.wikipedia.org/wiki/Microsoft-specific_exception_handling_mechanisms#Structured_Exception_Handling), the Windows mechanism behind access-violation handlers and `__try`/`__except`. Dispatch is host-side in WIE; only the handler bodies are guest code. | [C++ exceptions](cpp-exceptions) |
 | **TEB and PEB** | The [Thread Environment Block](https://en.wikipedia.org/wiki/Win32_Thread_Information_Block) and [Process Environment Block](https://en.wikipedia.org/wiki/Process_Environment_Block), the per-thread and per-process structures Windows keeps behind the `gs` and `fs` segment bases. WIE bootstraps a TEB with a stack base, a self pointer and a last-error slot before entry. | [Runtime](runtime) |
 | **WinApiId** | The dense `#[repr(u16)]` identifier of one implemented API. 484 variants spanning 516 discriminants. The discriminant is the dispatch index, and the fake-VA encoding derives from it. | [WinAPI handling](winapi-handling) |
-| **Wine PE DLL** | A DLL WIE does not reimplement: Wine's own PE build runs as guest code, and only its OS-boundary imports become host handlers. `comctl32`, `comdlg32`, `shell32`, `ole32`, `oleaut32` and `uxtheme` are the ones that matter so far. | [Missing WinAPI handlers](missing-winapi-handlers) |
+| **Wine PE DLL** | A DLL WIE does not reimplement: Wine 11.0's own PE build runs as guest code, and only its OS-boundary imports become host handlers. WIE pins 96 of them in `guest-dlls/wine/`, covering runtimes, COM/OLE, shell/UI, imaging/text, crypto, XML/scripting, utilities and input/multimedia. | [Status](status#2-supported-dlls) |
 
 ## Presentation
 

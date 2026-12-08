@@ -45,7 +45,7 @@ Every macOS build goes through `scripts/cc-sign.sh`, because Cargo has no post-b
 
 ## The Wine runtime DLLs
 
-Windows programs compiled with mingw import the Microsoft C and C++ runtimes: `msvcrt.dll`, `ucrtbase.dll`, `vcruntime140.dll`, `msvcp140.dll` and friends. WIE runs Wine's [PE](https://en.wikipedia.org/wiki/Portable_Executable) builds of those DLLs as guest code inside the VM, so only their OS-boundary imports become host handlers. The first run that needs a DLL downloads it, one progress line per file, into `~/Library/Caches/WIE/guest-dlls/<release>`. To get that out of the way first, or to run offline:
+Windows programs import standard user-mode DLLs beyond the OS boundary: the Microsoft C, C++, Concurrency, OpenMP and ATL runtimes (`ucrtbase.dll`, `msvcrt.dll`, `vcruntime140.dll`, `msvcp140.dll` and legacy MSVC versions), COM/OLE, the shell and common controls/dialogs, 2D imaging and text, cryptography, XML/scripting, system utilities, and input/multimedia. WIE ships 96 unmodified [Wine](https://gitlab.winehq.org/wine/wine) 11.0 [PE](https://en.wikipedia.org/wiki/Portable_Executable) builds of those DLLs (see [Status](status#2-supported-dlls) for the full list) and runs them as guest code inside the VM, so only their OS-boundary imports become host handlers. The first run that needs a DLL downloads it, one progress line per file, into `~/Library/Caches/WIE/guest-dlls/<release>`. To get that out of the way first, or to run offline:
 
 ```bash
 wie dlls fetch                    # every pinned DLL

@@ -62,22 +62,47 @@ Everything else sits on this.
 | x87 and MMX for older binaries | Legacy 32-bit-era PE32 payloads. 32-bit apps are a non-goal, but DLL payloads appear | Partial: iced covers them, the JIT is limited |
 | JIT unwind metadata, `unwind_info = false` today | C++ exceptions thrown through JIT-compiled frames need .pdata-equivalent info | No: deliberate gap, JIT only |
 
-### 2. Win32 surface: DLLs with zero coverage
-| DLL | What real apps use it for | State |
-| --- | --- | --- |
-| `WS2_32` | QtNetwork, game multiplayer, updaters, any TCP or UDP | Yes: real loopback TCP, Tier-1 wave |
-| `WININET` | HTTP, update checks, web content | Yes: host HTTP, Tier-3 wave |
-| `URLMON` | URL parsing, downloads | Yes: Wine's PE DLL, `CreateUri` and `URLDownloadToFile` |
-| `CRYPT32` | Certificates, code signing, hash APIs | Yes: Wine 11.0 PE DLL, native `NativeOnly`. The CryptoAPI CSP calls `CryptAcquireContext`, `CryptGenRandom` and hashing are `advapi32` host exports with real SHA-1/SHA-256 and urandom |
-| `MSIMG32` | AlphaBlend, TransparentBlt, GDI-era UI polish | Yes, Tier-1 wave |
-| `IMM32` | IME text input for CJK apps and Qt text fields | Yes: benign no-ops; IME is a non-goal |
-| `SETUPAPI` and `CFGMGR32` | Installers, device queries | Yes: empty device enumeration, Tier-1 wave |
-| `UXTHEME` | Visual styles; Qt apps call `SetWindowTheme` | Yes: Wine 11.0 PE DLL, native `NativeOnly` |
-| `SHELL32` | CSIDL and known folders, `SHGetDesktopFolder`, `SHParseDisplayName`, `SHGetFileInfo`, `ShellExecute`, `CommandLineToArgvW` | Yes: Wine 11.0 PE DLL, native `NativeOnly`. CSIDL answers come out of the seeded `User Shell Folders` hive, so `SHGetFolderPathW` and `SHGetSpecialFolderPathW` work. The pidl walk still spins on a nested path or `SHGFI_ATTRIBUTES` |
-| `MSVCR71`, `MSVCP71`, `MSVCR100/110/120/140` | Legacy CRT binaries | Yes: forwarded into ucrt and the `_s` family, Tier-1 and Tier-3 waves |
-| `DBGHELP` and `IMAGEHLP` | Crash handlers, stack walking | Yes: Wine 11.0 PE DLLs, native `NativeOnly`. `SymInitializeW` with `fInvadeProcess=TRUE` walks the guest PEB and module list |
-| `ntdll` | The Nt* and Rtl* surface modern toolchains link | Yes: Nt* and Rtl* dispatch plus api-set check, Tier-3 wave |
-| `opengl32` | Qt GL contexts, WGL, legacy gl* | Yes: real GL 1.1 fixed-function software renderer, GL 1.5 buffer objects, display lists, Gouraud lighting. Matrices, immediate mode, client arrays, VBOs, depth and blend, GL_RGBA textures; swap publishes the rendered frame and `wglGetProcAddress` resolves dispatch exports. GLSL, stencil and FBO stubs remain |
+### 2. Supported DLLs
+
+WIE splits Windows DLLs across two layers: OS-boundary libraries implemented in Rust on the host, and 96 unmodified [Wine](https://gitlab.winehq.org/wine/wine) 11.0 PE64 system DLLs that run directly inside the guest VM. Four mid-tier DLLs (`shlwapi.dll`, `version.dll`, `msimg32.dll`, `setupapi.dll`) are hybrid (`NativeThenBuiltin`): Wine's PE build runs when present, with a host fallback otherwise. See [Missing WinAPI handlers](missing-winapi-handlers) for per-DLL export gaps.
+
+#### Host-implemented DLLs
+
+| DLL | State |
+| --- | --- |
+| `kernel32.dll` | Implemented (~90%) |
+| `kernelbase.dll` | Implemented (forwarded to `kernel32`, `advapi32`, `version`, `shlwapi`, `ntdll`) |
+| `ntdll.dll` | Implemented (partial) |
+| `user32.dll` | Implemented (~80%) |
+| `gdi32.dll` | Implemented (partial) |
+| `advapi32.dll` | Implemented (~50%) |
+| `d3d9.dll` | Implemented (partial: 61 of 119 `IDirect3DDevice9` methods) |
+| `opengl32.dll` | Implemented (partial: GL 1.1/1.5 + GLSL ES 1.00; stencil, FBOs, multisample, mipmaps stubbed) |
+| `winmm.dll` | Implemented (partial: timers, `waveOut` and driver stubs) |
+| `dinput8.dll` | Implemented (partial: keyboard and mouse shim; see [input shims](#input-shims)) |
+| `ws2_32.dll` | Implemented (TCP loopback) |
+| `wininet.dll` | Implemented (HTTP/1.1, no TLS) |
+| `winhttp.dll` | Stub |
+| `imm32.dll` | Stub (benign no-ops; IME is a non-goal) |
+| `cfgmgr32.dll` | Stub (empty device enumeration) |
+| `shlwapi.dll`, `version.dll`, `msimg32.dll`, `setupapi.dll` | Implemented (hybrid: Wine 11.0 PE preferred, host fallback otherwise) |
+| `libwinpthread-1.dll`, `libstdc++-6.dll` | Implemented (hybrid: native PE preferred, host fallback otherwise) |
+| `comdlg32.dll`, `sdl2.dll` | Guest PE with host-export seams (native macOS Open/Save panels; SDL2 pixel-mover acceleration) |
+
+#### Wine 11.0 guest PE DLLs (96 pinned DLLs)
+
+All 96 binaries live in [`guest-dlls/wine/`](https://github.com/wie-project/wie/tree/main/guest-dlls/wine) and are pinned in `crates/wie-winapi/src/vfs/guest_dlls.rs` (`wie dlls list`). `api-ms-win-crt-*` and `ucrtbased.dll` resolve to `ucrtbase.dll`.
+
+| Category | Count | DLLs |
+| --- | ---: | --- |
+| C, C++, Concurrency, OpenMP and ATL runtimes | 33 | `ucrtbase.dll`, `msvcrt.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `msvcp140_atomic_wait.dll`, `msvcp140_codecvt_ids.dll`, `concrt140.dll`, `msvcp60.dll`, `msvcr71.dll`, `msvcp71.dll`, `msvcr80.dll`, `msvcp80.dll`, `msvcr90.dll`, `msvcp90.dll`, `msvcr100.dll`, `msvcp100.dll`, `msvcr110.dll`, `msvcp110.dll`, `msvcr120.dll`, `msvcp120.dll`, `vcomp.dll`, `vcomp100.dll`, `vcomp110.dll`, `vcomp120.dll`, `vcomp140.dll`, `atl.dll`, `atl80.dll`, `atl90.dll`, `atl100.dll`, `atl110.dll` |
+| COM, OLE and RPC | 10 | `rpcrt4.dll`, `coml2.dll`, `combase.dll`, `propsys.dll`, `ole32.dll`, `oleaut32.dll`, `oleacc.dll`, `oledlg.dll`, `olepro32.dll`, `hlink.dll` |
+| Shell, common controls, dialogs and visual styles | 8 | `shell32.dll`, `shcore.dll`, `shlwapi.dll`, `comctl32.dll`, `comdlg32.dll`, `uxtheme.dll`, `dwmapi.dll`, `urlmon.dll` |
+| 2D imaging, text and rich edit | 8 | `gdiplus.dll`, `windowscodecs.dll`, `msimg32.dll`, `usp10.dll`, `riched20.dll`, `msftedit.dll`, `mlang.dll`, `t2embed.dll` |
+| Cryptography and trust | 8 | `bcrypt.dll`, `bcryptprimitives.dll`, `ncrypt.dll`, `crypt32.dll`, `rsaenh.dll`, `wintrust.dll`, `cryptnet.dll`, `cryptui.dll` |
+| XML and scripting | 6 | `xmllite.dll`, `msxml3.dll`, `msxml6.dll`, `scrrun.dll`, `jscript.dll`, `vbscript.dll` |
+| System, diagnostics and utilities | 16 | `version.dll`, `setupapi.dll`, `dbghelp.dll`, `imagehlp.dll`, `psapi.dll`, `userenv.dll`, `wtsapi32.dll`, `powrprof.dll`, `rstrtmgr.dll`, `mpr.dll`, `pdh.dll`, `wevtapi.dll`, `credui.dll`, `normaliz.dll`, `cabinet.dll`, `lz32.dll` |
+| Input and multimedia | 7 | `hid.dll`, `xinput1_3.dll`, `xinput1_4.dll`, `xinput9_1_0.dll`, `msacm32.dll`, `msvfw32.dll`, `avifil32.dll` |
 
 ### 3. Qt-class apps: Qt5, Qt6, Electron-class
 | Feature | State | Detail |
@@ -100,7 +125,7 @@ Everything else sits on this.
 | D3D11 and DXGI | No | Modern titles |
 | GPU offload | No | Move rasterization to Metal compute while the software renderer stays the correctness oracle. Decision open, gated on measured frame-budget headroom |
 | Audio | Partial | XAudio2 and DirectSound are absent. `waveOut`/winmm has a bounded playback sink, timed `WOM_DONE` delivery and window/event callback routing, but no host audio output |
-| Input | Partial | Keyboard and mouse are covered by the DirectInput8 shim and RawInput, both landed; see [input shims](#input-shims). XInput for controllers is missing |
+| Input | Partial | Keyboard and mouse are covered by the DirectInput8 shim and RawInput, both landed; see [input shims](#input-shims). Wine's `xinput1_3.dll`, `xinput1_4.dll` and `xinput9_1_0.dll` load in the guest, but host gamepad passthrough is missing |
 | Fullscreen | Partial | Exclusive mode, `ChangeDisplaySettings`, monitor enumeration |
 | Timing and perf | Partial | QPC is present. SIMD JIT quality and frame pacing are the perf levers |
 
@@ -124,7 +149,7 @@ Everything else sits on this.
 | --- | --- | --- |
 | Installers: Inno Setup, NSIS | Partial | Needs registry, shell links, `ShellExecuteEx`, COM |
 | Manifests and SxS activation contexts | Partial | Modern apps ship manifests, and resolution may matter |
-| `version.dll` | Yes | Landed as an RNotepad dependency |
+| `version.dll` | Yes | Wine 11.0 PE DLL (`NativeThenBuiltin`), with a host fallback |
 | DirectInput8, `dinput8.dll` | Partial | Keyboard and mouse shim; see [input shims](#input-shims) |
 | RawInput | Yes | Real API surface plus `WM_INPUT` delivery; see [input shims](#input-shims) |
 
