@@ -158,7 +158,7 @@ Read it as three loops nested inside each other: the guest executes translated A
 Honesty about the edges saves you a wasted afternoon:
 
 - **32-bit guests are out of scope.** The engine is x86-64 only.
-- **D3D9 is the weak spot.** 51 of 119 `IDirect3DDevice9` methods are implemented, about 43%. Shader model 2.0 works with flow control; anything past that falls back or fails.
+- **D3D9 is the weak spot.** 61 of 119 `IDirect3DDevice9` methods are implemented, about 51%. Shader model 2.0 works with flow control; anything past that falls back or fails.
 - **The WinAPI surface is deliberately incomplete.** Many handlers are stubs that return success and do nothing. A guest that depends on one behaves strangely rather than crashing, which is worse. [Missing WinAPI handlers](missing-winapi-handlers) lists what is missing and what is deliberate.
 - **This is not a compatibility layer for everything.** Full Windows compatibility is not a goal; running real classic applications with real behaviour is.
 

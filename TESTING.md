@@ -314,7 +314,7 @@ than `gui` (slowest 3.1 s), still far heavier than the unit tests.
 Before this profile existed, the workspace `Cargo.toml` defined only
 `[profile.release]`. `cargo test` and `cargo nextest run` use the `dev` profile,
 so cargo's defaults applied to every crate in the graph: Cranelift, iced-x86,
-wgpu-core, naga, winit and all of our own guest emulation, JIT lowering and
+naga, winit and all of our own guest emulation, JIT lowering and
 software rasterization compiled at `opt-level=0`. The suites then spent their
 wall clock inside the emulator machinery instead of inside the assertions under
 test.
@@ -332,9 +332,9 @@ opt-level = 2
 profile lookup skips ids for which the workspace considers the crate a member.
 So:
 
-- third-party dependencies (Cranelift, wgpu, naga, winit and the rest) build at
+- third-party dependencies (Cranelift, naga, winit and the rest) build at
   `opt-level=2`;
-- `wie-pe`, `wie-cpu`, `wie-winapi`, `wie-runtime` and `wie-cli` keep
+- `wie-pe`, `wie-cpu`, `wie-winapi`, `wie-runtime`, `wie-cli` and `safe-metal` keep
   `opt-level=0` with `debug-assertions` and `overflow-checks` on.
 
 That asymmetry is the point. The software page-permission checks in `wie-cpu` and

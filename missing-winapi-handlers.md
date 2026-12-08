@@ -21,7 +21,7 @@ implementing, and which module would own it.
 | COMCTL32.dll | status bar, the ImageList family, a toolbar | [COMCTL32](#comctl32dll) |
 | WINMM.dll | timers, waveOut stubs | [WINMM](#winmmdll) |
 | UCRT.dll | ~80% | [UCRT](#ucrtdll) |
-| D3D9.dll | ~51 of 119 `IDirect3DDevice9` methods | [D3D9](#d3d9dll) |
+| D3D9.dll | 61 of 119 `IDirect3DDevice9` methods | [D3D9](#d3d9dll) |
 | SHELL32.dll | Wine's PE DLL, no host handlers | [SHELL32](#shell32dll) |
 | OLE32.dll | Wine's PE DLL, no host handlers | [OLE32](#ole32dll) |
 | OLEAUT32.dll | Wine's PE DLL, no host handlers | [OLEAUT32](#oleaut32dll) |
@@ -399,7 +399,7 @@ exported), `_initterm`/`_initterm_e`.
 
 ## D3D9.dll
 
-~51 of 119 `IDirect3DDevice9` methods implemented, across waves L1 to L7.
+61 of 119 `IDirect3DDevice9` methods implemented.
 
 **Implemented** (all backed by the `d3d9_render/` software rasterizer — triangle/
 line/point rasterization, VS/PS programs, texture sampling, depth/blend state,

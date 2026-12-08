@@ -5,7 +5,7 @@ The capability matrix, the benchmarks and the roadmap. This page is the long-for
 ## The short version
 
 - The default engine is the Hypervisor.framework VM (`WIE_CPU=vm`). The Cranelift JIT (`WIE_CPU=jit`) and the iced-x86 interpreter (`WIE_CPU=iced`) remain selectable.
-- Real Windows GUI apps run: Notepad with menus, dialogs and printing; 7-Zip on the console; DOOM Retro in a window.
+- Real Windows GUI apps run: Notepad with menus, dialogs and printing; 7-Zip on the console; DOOM Retro at ~50 fps in a window.
 - D3D9 is the weak spot. 61 of 119 `IDirect3DDevice9` methods are implemented, about 51%.
 - The next milestone is Qt-class apps. See [Next](next) for the CPU and verification work that comes first.
 - 32-bit guests are out of scope, and so is full Windows compatibility.
@@ -61,6 +61,7 @@ Headline numbers on Apple Silicon release builds. Re-measure with `WIE_RUNTIME_P
 | Micro guests (`crt_hello`, …) | 8–13 ms | VM start-up included |
 | `7za h -scrcsha256`, 32 MiB | 0.13 s | JIT: 1.5 s |
 | `7za a -mx1`, 36 MiB, threaded | 2.3 s | JIT: 58–67 s |
+| DOOM Retro (`-iwad freedoom2.wad`) | ~50 fps | VM, default; see [DOOM Retro performance](perf-doom) |
 
 Measured 2026-11-29 on an Apple M3, release build. For where the time actually goes inside a guest, read [Where time goes](where-time-goes).
 

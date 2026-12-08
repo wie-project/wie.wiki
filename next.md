@@ -21,7 +21,7 @@ A guest that uses one of these stops.
 
 ## Verification
 
-- One game is verified on the VM, the rest are not. DOOM Retro runs in a real window: 47 frames in 11.9 s of `-iwad freedoom2.wad` under `--gui`, and Ctrl+C stops it. It used to publish nothing because it was wedged inside one uninterruptible run; see [Where time goes](where-time-goes).
+- One game is verified on the VM, the rest are not. DOOM Retro runs at ~50 fps in a real window under `--gui` and Ctrl+C stops it cleanly; see [DOOM Retro performance](perf-doom).
 - In-process tests run on the JIT. Only the signed `wie` binary can open the VM, so `cargo nextest` test binaries fall back. The micro-suite is the VM's end-to-end gate, and CI runners without a hypervisor fall back too.
 - The harness has its own run loop, so eviction, demand faults and fallbacks in `VmCpu` are exercised only by running guests.
 

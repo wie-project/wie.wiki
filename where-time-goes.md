@@ -1,5 +1,7 @@
 # Where the time goes: Notepad and DOOM Retro
 
+> **Historical baseline (2026-11-29):** This page preserves the original VM bring-up profile taken right after the switch to `WIE_CPU=vm`, before `wgpu` was replaced by Core Animation `IOSurface` layers (`safe-metal`) and before DOOM Retro reached ~50 fps. For the current state, see [DOOM Retro performance](perf-doom) and [GUI](gui).
+
 Measured 2026-11-29 on Apple silicon, release build, VM backend only
 (`WIE_CPU=vm`; the JIT and the iced interpreter are out of scope here). Both
 guests were profiled at the same time on one host at load 3–6, so absolute

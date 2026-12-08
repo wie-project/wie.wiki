@@ -1,8 +1,8 @@
 # WIE
 
-WIE (Wie Is Emulator) runs 64-bit Windows programs on Apple Silicon macOS without Windows, Wine or a guest OS. It translates the guest's x86-64 code to ARM64 inside a Hypervisor.framework VM, and reimplements the Windows API each program calls in Rust on the host.
+WIE runs 64-bit Windows PE binaries on Apple Silicon macOS without a Windows installation, a Wine server, or a guest operating system. Guest x86-64 code translates to ARM64 inside a Hypervisor.framework VM, Win32 calls run in Rust on the host, and standard user-mode DLLs run directly in the guest using Wine 11.0 PE64 binaries.
 
-Windows Notepad runs in a real macOS window, with working menus, Find/Replace, Go To and printing. 7-Zip compresses and extracts. DOOM Retro draws frames. A guest's files are ordinary files on your Mac.
+Windows Notepad runs in a real macOS window, with working menus, Find/Replace, Go To and printing. 7-Zip compresses and extracts. DOOM Retro runs at ~50 fps. A guest's files are ordinary files on your Mac.
 
 ## How it works
 
