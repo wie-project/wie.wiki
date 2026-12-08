@@ -9,7 +9,6 @@ This page takes you from a clone to four Windows programs running on your Mac: a
 | Apple Silicon Mac, M1 or later | The default engine is a Hypervisor.framework virtual machine, and that framework exists only on Apple silicon. |
 | macOS with Xcode Command Line Tools | The build links through [`scripts/cc-sign.sh`](https://github.com/wie-project/wie/blob/main/scripts/cc-sign.sh), which calls `cc` and `codesign`. |
 | Rust 1.97 or newer | The workspace sets `rust-version = "1.97"` and edition 2024. |
-| Homebrew | Optional, for the prebuilt install; the source build needs only Rust and the Command Line Tools. |
 | Homebrew `mingw-w64` | Optional, to cross-compile the GUI and game test fixtures. |
 
 ```bash
@@ -22,13 +21,9 @@ If `uname -m` prints `x86_64` you are on an Intel Mac. WIE does not run there: t
 
 ## Install
 
-### Prebuilt binary with Homebrew
+### Prebuilt binary
 
-```bash
-brew tap wie-project/wie
-brew install wie-project/wie/wie
-wie --version
-```
+Download the Apple Silicon tarball from [GitHub Releases](https://github.com/wie-project/wie/releases), extract `wie`, and run `./wie --version`.
 
 ### From source
 
